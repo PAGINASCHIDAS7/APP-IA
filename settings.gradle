@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = 'G0DM0D3-Android'
+rootProject.name = 'G0DM0D3-Android-v3.0.3-DEV'
 include ':app'

@@ -1,0 +1,44 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.g0dm0d3.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.g0dm0d3.app'
+        minSdk 26
+        targetSdk 34
+        versionCode 6
+        versionName '3.0.3'
+    }
+
+    signingConfigs {
+        testBuild {
+            def keyPath = System.getenv('G0DM0D3_KEYSTORE_PATH')
+            if (keyPath != null && !keyPath.isEmpty()) {
+                storeFile file(keyPath)
+                storePassword System.getenv('G0DM0D3_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('G0DM0D3_KEY_ALIAS')
+                keyPassword System.getenv('G0DM0D3_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+            versionNameSuffix '-debug'
+            if (System.getenv('G0DM0D3_KEYSTORE_PATH')) {
+                signingConfig signingConfigs.testBuild
+            }
+        }
+        release {
+            minifyEnabled false
+            if (System.getenv('G0DM0D3_KEYSTORE_PATH')) {
+                signingConfig signingConfigs.testBuild
+            }
+        }
+    }
+}
