@@ -21,10 +21,10 @@ jobs:
   build-apk:
     name: Compile G0DM0D3 Android 3.0.3 DEV
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
 
     steps:
-      - name: Checkout repository
+      - name: Download repository
         uses: actions/checkout@v4
 
       - name: Set up Java 17
@@ -33,14 +33,27 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
         with:
+          node-version: '22'
+
+      - name: Set up Android SDK command-line tools
+        uses: android-actions/setup-android@v4.0.4
+        with:
+          cmdline-tools-version: '12266719'
           accept-android-sdk-licenses: true
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
+          packages: ''
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+          sdkmanager --list_installed
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -51,7 +64,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           test -f settings.gradle
           test -f build.gradle
           test -f gradle.properties
@@ -61,50 +73,42 @@ jobs:
           test -f app/src/main/assets/public/favicon.svg
           test -f app/src/main/java/com/g0dm0d3/app/MainActivity.java
           test -f app/src/main/java/com/g0dm0d3/app/LocalWebServer.java
-
           echo "Android project structure verified."
 
       - name: Check inline JavaScript syntax
         shell: bash
         run: |
           set -euo pipefail
-
           python3 - <<'PY'
-          import pathlib, re, subprocess, tempfile
+          import pathlib
+          import re
+          import subprocess
+          import tempfile
 
           html_path = pathlib.Path("app/src/main/assets/index.html")
           html = html_path.read_text(encoding="utf-8")
-
           scripts = re.findall(
               r"<script(?:\s[^>]*)?>(.*?)</script\s*>",
               html,
-              re.S | re.I
+              re.S | re.I,
           )
-
           checked = 0
 
           for index, script in enumerate(scripts):
               if not script.strip():
                   continue
-
               script_path = pathlib.Path(tempfile.gettempdir()) / f"g0dm0d3-inline-{index}.js"
               script_path.write_text(script, encoding="utf-8")
-
-              subprocess.run(
-                  ["node", "--check", str(script_path)],
-                  check=True
-              )
-
+              subprocess.run(["node", "--check", str(script_path)], check=True)
               checked += 1
 
           if checked == 0:
               raise SystemExit("No inline JavaScript blocks found.")
 
-          print(f"JavaScript syntax OK: {checked} scripts.")
+          print(f"JavaScript syntax OK: {checked} inline scripts.")
           PY
 
       - name: Prepare persistent test signing key
-        id: signing
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.G0DM0D3_KEYSTORE_BASE64 }}
@@ -113,9 +117,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.G0DM0D3_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-
           present=0
-
           for value in "$KEYSTORE_BASE64" "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD"; do
             if [[ -n "$value" ]]; then
               present=$((present + 1))
@@ -124,36 +126,23 @@ jobs:
 
           if [[ "$present" -eq 4 ]]; then
             KEYSTORE_PATH="$RUNNER_TEMP/g0dm0d3-test-signing.jks"
-
-            printf '%s' "$KEYSTORE_BASE64" \
-              | tr -d '\r\n ' \
-              | base64 --decode > "$KEYSTORE_PATH"
-
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
             test -s "$KEYSTORE_PATH"
-
             keytool -list \
               -keystore "$KEYSTORE_PATH" \
               -storepass "$KEYSTORE_PASSWORD" \
               -alias "$KEY_ALIAS" > /dev/null
-
             {
               echo "G0DM0D3_KEYSTORE_PATH=$KEYSTORE_PATH"
               echo "G0DM0D3_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
               echo "G0DM0D3_KEY_ALIAS=$KEY_ALIAS"
               echo "G0DM0D3_KEY_PASSWORD=$KEY_PASSWORD"
             } >> "$GITHUB_ENV"
-
-            echo "stable=true" >> "$GITHUB_OUTPUT"
-
-            echo "Persistent signing key validated."
-
+            echo "Persistent test signing key validated."
           elif [[ "$present" -eq 0 ]]; then
-            echo "stable=false" >> "$GITHUB_OUTPUT"
-
-            echo "::warning::No signing secrets configured. Using temporary Android debug signing."
-
+            echo "::warning::No persistent signing key configured. The APK will use the temporary debug key; future updates may require reinstalling."
           else
-            echo "::error::Signing secrets are incomplete. Configure all four or remove all four."
+            echo "::error::Signing secrets are incomplete. Configure all four G0DM0D3 signing secrets or remove all four."
             exit 1
           fi
 
@@ -161,26 +150,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
           java -version
           gradle --version
-
           gradle --no-daemon --stacktrace clean assembleDebug
 
-      - name: Verify and prepare APK artifact
+      - name: Verify and prepare APK
         shell: bash
         run: |
           set -euo pipefail
-
           APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
-
           test -s "$APK_PATH"
-
+          unzip -t "$APK_PATH"
           mkdir -p dist
-
-          cp "$APK_PATH" \
-            "dist/G0DM0D3-Android-3.0.3-DEV.apk"
-
+          cp "$APK_PATH" "dist/G0DM0D3-Android-3.0.3-DEV.apk"
           ls -lh "dist/G0DM0D3-Android-3.0.3-DEV.apk"
 
       - name: Upload APK artifact
@@ -196,4 +178,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist/G0DM0D3-Android-3.0.3-DEV.apk
+          generate_release_notes: true
+0DM0D3-Android-3.0.3-DEV.apk
           generate_release_notes: true
